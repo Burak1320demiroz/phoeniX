@@ -100,12 +100,18 @@ phoeniX/
 - [Gemma2](https://huggingface.co/google/gemma-2-2b) - Analysis Model
 - [Qwen3](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) - Code Generation Model
 
+## Project Links
+
+- **Official Website**: [burakdemiroz.com.tr](https://www.burakdemiroz.com.tr/) - Developer's portfolio and blog
+- **PhoeniX Project Page**: [PhoeniX Project](https://www.burakdemiroz.com.tr/phoeniX/phoeniX.html) - Detailed project information and features
+
 ## Contact
 
 **Burak Demiröz**
 - Email: burakdemirozis16@gmail.com
 - GitHub: [@Burak1320demiroz](https://github.com/Burak1320demiroz)
-- Website: [burakdemiroz.com.tr](https://www.burakdemiroz.com.tr/)
+- Website: [burakdemiroz.com.tr](https://www.burakdemiroz.com.tr/) - Portfolio, blog, and AI/ML projects
+- PhoeniX Project: [PhoeniX Development Platform](https://www.burakdemiroz.com.tr/phoeniX/phoeniX.html) - Full-stack web development with AI assistance
 
 ## License
 
