@@ -12,8 +12,6 @@ A modern AI-powered IDE built with PyQt6, featuring dual AI models and intellige
 - **Natural Language Coding**: Write code using plain English
 - **Auto File Changes**: AI outputs applied directly to files
 
-![PhoeniX Interface](images/interface-screenshot.png)
-*Main IDE interface showing the integrated development environment*
 
 ## Installation
 
@@ -109,6 +107,10 @@ phoeniX/
 - GitHub: [@Burak1320demiroz](https://github.com/Burak1320demiroz)
 - Website: [burakdemiroz.com.tr](https://www.burakdemiroz.com.tr/)
 
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
 ---
 
-**MIT License** | **PhoeniX IDE** - AI-Powered Development Environment
+**PhoeniX IDE** - AI-Powered Development Environment
