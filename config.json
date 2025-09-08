@@ -1,0 +1,15 @@
+{
+    "ollama_api_url": "http://localhost:11434/api/generate",
+    "chat_model": "gemma2:2b",
+    "code_model": "starcoder2:3b",
+    "theme": "dark",
+    "auto_save": true,
+    "auto_save_interval": 300,
+    "font_family": "Cascadia Code",
+    "font_size": 14,
+    "tab_width": 4,
+    "show_whitespace": false,
+    "word_wrap": false,
+    "highlight_current_line": true,
+    "show_line_numbers": true
+}
