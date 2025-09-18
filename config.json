@@ -1,7 +1,7 @@
 {
     "ollama_api_url": "http://localhost:11434/api/generate",
     "chat_model": "gemma2:2b",
-    "code_model": "starcoder2:3b",
+    "code_model": "qwen3:4b",
     "theme": "dark",
     "auto_save": true,
     "auto_save_interval": 300,

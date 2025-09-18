@@ -3,7 +3,8 @@ from datetime import datetime
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTextBrowser, QProgressBar, QCheckBox, QPlainTextEdit, QStackedLayout,
-    QGraphicsView, QGraphicsScene, QGraphicsEllipseItem, QGraphicsLineItem
+    QGraphicsView, QGraphicsScene, QGraphicsEllipseItem, QGraphicsLineItem,
+    QDialog, QDialogButtonBox, QTabWidget, QTextEdit, QScrollArea
 )
 from PyQt6.QtGui import QIcon, QPixmap, QKeySequence, QTextCursor, QShortcut, QPen, QColor
 from PyQt6.QtCore import Qt
@@ -14,15 +15,85 @@ from qwen_coder.services.workflow_service import WorkflowService, WorkflowState
 from qwen_coder.services.change_applier import ChangeApplier
 
 
+class DiffPreviewDialog(QDialog):
+    """Dialog to show diff preview before applying changes."""
+    
+    def __init__(self, diff_previews, parent=None):
+        super().__init__(parent)
+        self.diff_previews = diff_previews
+        self.setWindowTitle("AI Code Changes Preview")
+        self.setModal(True)
+        self.resize(800, 600)
+        self.setup_ui()
+        
+    def setup_ui(self):
+        layout = QVBoxLayout(self)
+        
+        # Header
+        header = QLabel("Review AI-generated code changes:")
+        header.setStyleSheet("font-weight: bold; font-size: 14px; margin: 10px;")
+        layout.addWidget(header)
+        
+        # Tab widget for multiple files
+        if len(self.diff_previews) > 1:
+            self.tab_widget = QTabWidget()
+            layout.addWidget(self.tab_widget)
+            
+            for diff_info in self.diff_previews:
+                tab = self._create_diff_tab(diff_info)
+                self.tab_widget.addTab(tab, diff_info['file_path'])
+        else:
+            # Single file - show directly
+            diff_info = self.diff_previews[0]
+            diff_tab = self._create_diff_tab(diff_info)
+            layout.addWidget(diff_tab)
+        
+        # Buttons
+        button_box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        button_box.accepted.connect(self.accept)
+        button_box.rejected.connect(self.reject)
+        layout.addWidget(button_box)
+        
+    def _create_diff_tab(self, diff_info):
+        """Create a tab showing diff for a single file."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        
+        # File info
+        file_label = QLabel(f"File: {diff_info['file_path']} ({diff_info['operation']})")
+        file_label.setStyleSheet("font-weight: bold; margin: 5px;")
+        layout.addWidget(file_label)
+        
+        # Diff content
+        diff_text = QTextEdit()
+        diff_text.setReadOnly(True)
+        diff_text.setPlainText(diff_info['diff_text'])
+        diff_text.setStyleSheet("""
+            QTextEdit {
+                font-family: 'Courier New', monospace;
+                font-size: 12px;
+                background-color: #1e1e1e;
+                color: #d4d4d4;
+                border: 1px solid #3c3c3c;
+            }
+        """)
+        layout.addWidget(diff_text)
+        
+        return tab
+
+
 class EnhancedChatPanel(QWidget):
     """Enhanced AI chat panel with markdown support"""
 
-    def __init__(self, config: AppConfig):
+    def __init__(self, config: AppConfig, file_explorer=None):
         super().__init__()
         self.config = config
         self.ai_worker = AIWorker(config)
         self.workflow_service = WorkflowService(config)
         self.change_applier = ChangeApplier()
+        self.file_explorer = file_explorer  # Reference to file explorer
         self.setup_ui()
         self.setup_connections()
 
@@ -76,6 +147,13 @@ class EnhancedChatPanel(QWidget):
             QTextBrowser { background-color: #000000; color: #FFFFFF; border: none; padding: 10px; }
             """
         )
+        
+        # Enable clean text copying (no HTML)
+        self.chat_history.setAcceptRichText(False)
+        
+        # Add context menu for copy operations
+        self.chat_history.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.chat_history.customContextMenuRequested.connect(self.show_chat_context_menu)
         self.graph_view = QGraphicsView()
         self.graph_scene = QGraphicsScene(self.graph_view)
         self.graph_view.setScene(self.graph_scene)
@@ -110,7 +188,7 @@ class EnhancedChatPanel(QWidget):
             QPushButton:hover { background-color: #000000; }
             QPushButton:pressed { background-color: #000000; }
         """)
-        dialog_layout = QVBoxLayoutDialog(self.confirmation_dialog)
+        dialog_layout = QVBoxLayout(self.confirmation_dialog)
         self.confirmation_label = QLabel()
         self.confirmation_label.setWordWrap(True)
         self.confirmation_label.setStyleSheet("padding: 10px;")
@@ -201,11 +279,29 @@ class EnhancedChatPanel(QWidget):
         prompt = self.input_field.toPlainText().strip()
         if not prompt:
             return
-        context = ""
+        
+        # Build context from multiple sources
+        context_parts = []
+        
+        # Add selected file content if available
+        if self.file_explorer and self.file_explorer.selected_file:
+            try:
+                with open(self.file_explorer.selected_file, 'r', encoding='utf-8') as f:
+                    file_content = f.read()
+                    context_parts.append(f"Selected file: {self.file_explorer.selected_file}\n```\n{file_content}\n```")
+            except Exception as e:
+                context_parts.append(f"Could not read selected file {self.file_explorer.selected_file}: {e}")
+        
+        # Add current editor content if checkbox is checked
         if self.include_code_cb.isChecked():
             main_window = self.window()
             if hasattr(main_window, "get_current_code"):
-                context = main_window.get_current_code()
+                editor_content = main_window.get_current_code()
+                if editor_content:
+                    context_parts.append(f"Current editor content:\n```\n{editor_content}\n```")
+        
+        context = "\n\n".join(context_parts)
+        
         self.append_message("You", prompt, "#569cd6")
         self.input_field.clear()
         self.send_button.setEnabled(False)
@@ -216,6 +312,52 @@ class EnhancedChatPanel(QWidget):
     def handle_response(self, response: str):
         self._last_response = response
         self.append_message("AI", response, "#4ec9b0")
+        
+        # Check if this is a code generation response
+        changes, error = self.change_applier.extract_changes(response)
+        if changes and not error:
+            # Show diff preview before applying
+            self._show_diff_preview(changes)
+        else:
+            self.send_button.setEnabled(True)
+            self.progress_bar.setVisible(False)
+
+    def _show_diff_preview(self, changes):
+        """Show diff preview dialog and apply changes if approved."""
+        try:
+            # Get current working directory
+            current_dir = os.getcwd()
+            
+            # Generate diff previews
+            diff_previews = self.change_applier.generate_diff_preview(current_dir, changes)
+            
+            if not diff_previews:
+                self.append_message("Error", "No valid changes to preview", "#f44336")
+                self.send_button.setEnabled(True)
+                self.progress_bar.setVisible(False)
+                return
+            
+            # Show diff preview dialog
+            dialog = DiffPreviewDialog(diff_previews, self)
+            result = dialog.exec()
+            
+            if result == QDialog.DialogCode.Accepted:
+                # Apply changes
+                applied, errors = self.change_applier.apply_changes(current_dir, changes)
+                
+                if applied:
+                    for msg in applied:
+                        self.append_message("Applied", msg, "#4caf50")
+                
+                if errors:
+                    for error in errors:
+                        self.append_message("Error", error, "#f44336")
+            else:
+                self.append_message("Info", "Changes cancelled by user", "#ff9800")
+                
+        except Exception as e:
+            self.append_message("Error", f"Failed to show diff preview: {e}", "#f44336")
+        
         self.send_button.setEnabled(True)
         self.progress_bar.setVisible(False)
 
@@ -427,5 +569,57 @@ class EnhancedChatPanel(QWidget):
                     description = match.group(2).strip()
                     if description:
                         self.todo_list.addItem(f"○ {description}")
+    
+    def show_chat_context_menu(self, position):
+        """Show context menu for chat with copy options."""
+        from PyQt6.QtWidgets import QMenu, QApplication
+        
+        menu = QMenu(self)
+        
+        # Copy selected text
+        copy_selected_action = menu.addAction("Copy Selected")
+        copy_selected_action.triggered.connect(self.copy_selected_chat_text)
+        
+        # Copy all text
+        copy_all_action = menu.addAction("Copy All")
+        copy_all_action.triggered.connect(self.copy_all_chat_text)
+        
+        # Clear chat
+        menu.addSeparator()
+        clear_action = menu.addAction("Clear Chat")
+        clear_action.triggered.connect(self.clear_chat)
+        
+        # Show menu
+        menu.exec(self.chat_history.mapToGlobal(position))
+    
+    def copy_selected_chat_text(self):
+        """Copy selected chat text as plain text without HTML formatting."""
+        if self.chat_history.textCursor().hasSelection():
+            # Get selected text and strip HTML tags
+            selected_text = self.chat_history.textCursor().selectedText()
+            # Replace paragraph separators with newlines
+            clean_text = selected_text.replace('\u2029', '\n')
+            
+            # Copy to clipboard
+            from PyQt6.QtWidgets import QApplication
+            clipboard = QApplication.clipboard()
+            clipboard.setText(clean_text)
+            return True
+        return False
+    
+    def copy_all_chat_text(self):
+        """Copy all chat text as plain text without HTML formatting."""
+        # Get all text and strip HTML tags
+        all_text = self.chat_history.toPlainText()
+        
+        # Copy to clipboard
+        from PyQt6.QtWidgets import QApplication
+        clipboard = QApplication.clipboard()
+        clipboard.setText(all_text)
+        return True
+    
+    def clear_chat(self):
+        """Clear chat history."""
+        self.chat_history.clear()
 
 

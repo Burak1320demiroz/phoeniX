@@ -185,35 +185,34 @@ class WorkflowWorker(QThread):
 
 Please:
 1. Analyze what the user wants to accomplish
-2. Create a detailed todo list of steps needed to complete this task IN ORDER
+2. Create a SHORT todo list (max 3-4 steps) needed to complete this task
 3. Ask for confirmation: "Is this what you want me to do?"
 
 Format your response as:
-ANALYSIS: [Your analysis of what needs to be done]
+ANALYSIS: [Brief analysis of what needs to be done]
 TODO LIST:
-1. [First step to complete]
-2. [Second step to complete]
-3. [Third step to complete]
-4. [Fourth step to complete]
-...
+1. [First step]
+2. [Second step]
+3. [Third step]
 CONFIRMATION: Is this what you want me to do?
 
-IMPORTANT: Number the todo items in the correct order they should be executed."""
+IMPORTANT: Keep todo list SHORT and focused. Maximum 4 steps."""
 
         data = {
             "model": self.config.chat_model,  # Gemma2:2b
             "prompt": prompt,
             "stream": False,
             "options": {
-                "temperature": 0.3,
-                "top_p": 0.9,
+                "temperature": 0.1,
+                "top_p": 0.7,
+                "num_predict": 500,
             },
         }
         
         self.progress_update.emit(50)
         
         response = requests.post(
-            self.config.ollama_api_url, json=data, timeout=60
+            self.config.ollama_api_url, json=data, timeout=300
         )
         response.raise_for_status()
         
@@ -275,14 +274,15 @@ Notes:
             "stream": False,
             "options": {
                 "temperature": 0.1,
-                "top_p": 0.9,
+                "top_p": 0.7,
+                "num_predict": 800,
             },
         }
         
         self.progress_update.emit(50)
         
         response = requests.post(
-            self.config.ollama_api_url, json=data, timeout=120
+            self.config.ollama_api_url, json=data, timeout=300
         )
         response.raise_for_status()
         

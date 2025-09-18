@@ -47,24 +47,40 @@ class EnhancedFileExplorer(QTreeWidget):
 
     Signals:
         file_opened (pyqtSignal): Bir dosyaya çift tıklandığında dosya yolunu yayınlar.
+        directory_changed (pyqtSignal): Dizin değiştiğinde yeni dizin yolunu yayınlar.
     """
 
     file_opened = pyqtSignal(str)
+    directory_changed = pyqtSignal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, terminal=None):
         """FileExplorer'ı başlatır."""
         super().__init__(parent)
         self.current_theme_name = ''
         self.theme_config = {}
         self.icons = {}
+        self.terminal = terminal  # Reference to terminal widget
+        self.selected_file = None  # Currently selected file path
 
-        self.setHeaderLabel("Proje Gezgini")
+        self.setHeaderLabel("📁 Proje Gezgini")
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.show_context_menu)
 
         self.itemDoubleClicked.connect(self.on_item_double_clicked)
         self.itemExpanded.connect(self.on_item_expanded)
         self.itemCollapsed.connect(self.on_item_collapsed)
+        self.itemClicked.connect(self.on_item_clicked)
+        self.itemSelectionChanged.connect(self.on_selection_changed)
+
+        # Professional features
+        self.setRootIsDecorated(True)
+        self.setAlternatingRowColors(True)
+        self.setAnimated(True)
+        self.setSortingEnabled(False)  # Keep original order
+        self.setDragDropMode(self.NoDragDrop)
+        
+        # Enable tooltips
+        self.setToolTip("Dosya ve klasörleri yönetin")
 
         self.set_theme('unified')  # PhoeniX unified tema
 
@@ -105,9 +121,20 @@ class EnhancedFileExplorer(QTreeWidget):
         """Temaya uygun ikonları `qtawesome` kullanarak yükler."""
         icon_config = self.theme_config['icons']
         for key, (icon_name, color) in icon_config.items():
-            if icon_name == 'fa5s.file-code-o':
-                icon_name = 'fa5s.file-code'
-        self.icons[key] = qta.icon(icon_name, color=color)
+            try:
+                if icon_name == 'fa5s.file-code-o':
+                    icon_name = 'fa5s.file-code'
+                self.icons[key] = qta.icon(icon_name, color=color)
+            except Exception as e:
+                # Fallback to system icons if qtawesome fails
+                from PyQt6.QtWidgets import QStyle
+                from PyQt6.QtGui import QIcon
+                if 'folder' in key:
+                    self.icons[key] = self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+                elif 'file' in key:
+                    self.icons[key] = self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
+                else:
+                    self.icons[key] = self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
 
     def load_directory(self, path: str):
         """Belirtilen dizin yolunu ağaç yapısına kök olarak yükler."""
@@ -118,7 +145,17 @@ class EnhancedFileExplorer(QTreeWidget):
         dir_name = os.path.basename(path) or path
         root = QTreeWidgetItem(self, [dir_name])
         root.setData(0, Qt.ItemDataRole.UserRole, path)
-        root.setIcon(0, self.icons['folder-open'])
+        
+        # Safely set folder-open icon
+        folder_open_icon = self.icons.get('folder-open')
+        if folder_open_icon:
+            root.setIcon(0, folder_open_icon)
+        else:
+            # Fallback to folder icon
+            folder_icon = self.icons.get('folder')
+            if folder_icon:
+                root.setIcon(0, folder_icon)
+        
         self._add_children(root, path)
         self.expandItem(root)
 
@@ -142,28 +179,75 @@ class EnhancedFileExplorer(QTreeWidget):
                 child_item.setData(0, Qt.ItemDataRole.UserRole, full_path)
 
                 if os.path.isdir(full_path):
-                    child_item.setIcon(0, self.icons['folder'])
+                    # Safely set folder icon
+                    folder_icon = self.icons.get('folder')
+                    if folder_icon:
+                        child_item.setIcon(0, folder_icon)
                     # İçinde öğe varsa genişletme imkanı sağla
                     if any(not f.startswith('.') for f in os.listdir(full_path)):
                         # Tembel yükleme için geçici bir öğe ekle
                         placeholder = QTreeWidgetItem(child_item, ["Yükleniyor..."])
                 else:
-                    child_item.setIcon(0, self.icons['file'])
+                    # Safely set file icon
+                    file_icon = self.icons.get('file')
+                    if file_icon:
+                        child_item.setIcon(0, file_icon)
         except PermissionError:
             error_item = QTreeWidgetItem(parent_item, ["Erişim Engellendi"])
             error_item.setDisabled(True)
+
+    def on_item_clicked(self, item: QTreeWidgetItem, column: int):
+        """Bir öğeye tıklandığında bilgi gösterir."""
+        path = item.data(0, Qt.ItemDataRole.UserRole)
+        if path:
+            if os.path.isfile(path):
+                # Show file info in tooltip
+                size = os.path.getsize(path)
+                size_str = self._format_file_size(size)
+                item.setToolTip(0, f"📄 {os.path.basename(path)}\n📁 {os.path.dirname(path)}\n📊 Boyut: {size_str}")
+            elif os.path.isdir(path):
+                # Show directory info in tooltip
+                try:
+                    file_count = len([f for f in os.listdir(path) if not f.startswith('.')])
+                    item.setToolTip(0, f"📁 {os.path.basename(path)}\n📊 {file_count} öğe")
+                except PermissionError:
+                    item.setToolTip(0, f"📁 {os.path.basename(path)}\n❌ Erişim engellendi")
+
+    def on_selection_changed(self):
+        """Seçim değiştiğinde seçilen dosyayı kaydet."""
+        selected_items = self.selectedItems()
+        if selected_items:
+            item = selected_items[0]
+            path = item.data(0, Qt.ItemDataRole.UserRole)
+            if path and os.path.isfile(path):
+                self.selected_file = path
+            else:
+                self.selected_file = None
+        else:
+            self.selected_file = None
 
     def on_item_double_clicked(self, item: QTreeWidgetItem, column: int):
         """Bir öğeye çift tıklandığında dosyayı açar veya klasörü genişletir."""
         path = item.data(0, Qt.ItemDataRole.UserRole)
         if path and os.path.isfile(path):
             self.file_opened.emit(path)
+        elif path and os.path.isdir(path):
+            # If it's a directory, change terminal directory and emit signal
+            self.directory_changed.emit(path)
+            if self.terminal:
+                self.terminal.current_dir = path
+                self.terminal.update_prompt()
 
     def on_item_expanded(self, item: QTreeWidgetItem):
         """Bir klasör öğesi genişletildiğinde içeriğini yükler."""
         path = item.data(0, Qt.ItemDataRole.UserRole)
         if path and os.path.isdir(path):
-            item.setIcon(0, self.icons.get('folder-open', self.icons['folder']))
+            # Safely get folder-open icon, fallback to folder icon
+            folder_open_icon = self.icons.get('folder-open')
+            if not folder_open_icon:
+                folder_open_icon = self.icons.get('folder')
+            if folder_open_icon:
+                item.setIcon(0, folder_open_icon)
             # Tembel yükleme: Eğer içinde sadece "Yükleniyor..." varsa, gerçek içeriği yükle
             if item.childCount() == 1 and item.child(0).text(0) == "Yükleniyor...":
                 self._add_children(item, path)
@@ -172,7 +256,14 @@ class EnhancedFileExplorer(QTreeWidget):
         """Bir klasör öğesi daraltıldığında ikonunu değiştirir."""
         path = item.data(0, Qt.ItemDataRole.UserRole)
         if path and os.path.isdir(path):
-            item.setIcon(0, self.icons.get('folder', QStyle.StandardPixmap.SP_DirIcon))
+            # Safely get folder icon
+            folder_icon = self.icons.get('folder')
+            if folder_icon:
+                item.setIcon(0, folder_icon)
+            else:
+                # Fallback to system icon
+                from PyQt6.QtWidgets import QStyle
+                item.setIcon(0, QStyle.StandardPixmap.SP_DirIcon)
 
     def show_context_menu(self, position):
         """Sağ tıklama pozisyonunda içerik menüsünü oluşturur ve gösterir."""
@@ -192,16 +283,24 @@ class EnhancedFileExplorer(QTreeWidget):
             menu.addAction(action)
 
         # Dosya ve klasörler için ortak eylemler
-        add_action("Yeni Dosya...", 'new-file', lambda: self.create_new_item(item, is_folder=False))
-        add_action("Yeni Klasör...", 'new-folder', lambda: self.create_new_item(item, is_folder=True))
+        add_action("📄 Yeni Dosya...", 'new-file', lambda: self.create_new_item(item, is_folder=False))
+        add_action("📁 Yeni Klasör...", 'new-folder', lambda: self.create_new_item(item, is_folder=True))
         menu.addSeparator()
 
-        add_action("Yeniden Adlandır", 'rename', lambda: self.rename_item(item))
-        add_action("Sil", 'delete', lambda: self.delete_item(item))
+        add_action("✏️ Yeniden Adlandır", 'rename', lambda: self.rename_item(item))
+        add_action("🗑️ Sil", 'delete', lambda: self.delete_item(item))
         menu.addSeparator()
         
-        add_action("Yenile", 'refresh', lambda: self.refresh_item(item))
-        add_action("Bulunduğu Klasörü Aç", 'open-external', lambda: self.open_in_file_explorer(path))
+        # Terminal integration
+        if self.terminal:
+            if is_dir:
+                add_action("💻 Terminal'de Aç", 'open', lambda: self.open_in_terminal(path))
+            else:
+                add_action("💻 Terminal'de Aç", 'open', lambda: self.open_parent_in_terminal(path))
+            menu.addSeparator()
+        
+        add_action("🔄 Yenile", 'refresh', lambda: self.refresh_item(item))
+        add_action("📂 Bulunduğu Klasörü Aç", 'open-external', lambda: self.open_in_file_explorer(path))
         
         menu.exec(self.mapToGlobal(position))
 
@@ -298,3 +397,30 @@ class EnhancedFileExplorer(QTreeWidget):
                 subprocess.Popen(['xdg-open', path])
         except Exception as e:
             QMessageBox.critical(self, "Hata", f"Dosya gezgini açılamadı: {e}")
+    
+    def open_in_terminal(self, path: str):
+        """Verilen dizini terminal'de açar."""
+        if self.terminal and os.path.isdir(path):
+            self.terminal.current_dir = path
+            self.terminal.update_prompt()
+            self.terminal.output.append(f"<div style='color: #7ee787;'>Changed directory to: {path}</div>")
+    
+    def open_parent_in_terminal(self, path: str):
+        """Verilen dosyanın bulunduğu dizini terminal'de açar."""
+        if self.terminal:
+            parent_dir = os.path.dirname(path)
+            if os.path.isdir(parent_dir):
+                self.terminal.current_dir = parent_dir
+                self.terminal.update_prompt()
+                self.terminal.output.append(f"<div style='color: #7ee787;'>Changed directory to: {parent_dir}</div>")
+    
+    def _format_file_size(self, size_bytes):
+        """Format file size in human readable format."""
+        if size_bytes == 0:
+            return "0 B"
+        size_names = ["B", "KB", "MB", "GB", "TB"]
+        i = 0
+        while size_bytes >= 1024 and i < len(size_names) - 1:
+            size_bytes /= 1024.0
+            i += 1
+        return f"{size_bytes:.1f} {size_names[i]}"

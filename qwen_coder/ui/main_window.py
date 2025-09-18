@@ -65,8 +65,6 @@ class ProfessionalQwenCoder(QMainWindow):
         if os.path.exists("phoeniXlogo.png"):
             self.setWindowIcon(QIcon("phoeniXlogo.png"))
 
-        # VSCode-style file menu bar at the top
-        self.setup_file_menu_bar()
 
         # Merkezi widget ve ana layout
         central_widget = QWidget()
@@ -75,8 +73,6 @@ class ProfessionalQwenCoder(QMainWindow):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # Add file menu bar to layout
-        main_layout.addWidget(self.file_menu_bar)
 
         # Üçlü bölünmüş ana düzen
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -87,6 +83,10 @@ class ProfessionalQwenCoder(QMainWindow):
         self.file_explorer.file_opened.connect(self.open_file)
         self.file_explorer.setMinimumWidth(220)
         self.main_splitter.addWidget(self.file_explorer)
+        
+        # Load current working directory by default
+        current_dir = os.getcwd()
+        self.file_explorer.load_directory(current_dir)
 
         # ── Orta: Editör + Terminal
         center_widget = QWidget()
@@ -103,15 +103,21 @@ class ProfessionalQwenCoder(QMainWindow):
         self.tab_widget.setStyleSheet(self.get_tab_stylesheet())
         center_layout.addWidget(self.tab_widget)
 
-        # Terminal (altta sabit)
-        self.terminal = CursorTerminalWidget()
+        # Terminal (altta sabit) - File explorer ile entegre
+        self.terminal = CursorTerminalWidget(self.file_explorer)
         self.terminal.setMaximumHeight(200)
         center_layout.addWidget(self.terminal)
+        
+        # File explorer'ı terminal ile entegre et
+        self.file_explorer.terminal = self.terminal
+        
+        # Terminal directory değişikliklerini file explorer'a bağla
+        self.terminal.directory_changed.connect(self.file_explorer.load_directory)
 
         self.main_splitter.addWidget(center_widget)
 
         # ── Sağ: AI Sohbet Paneli
-        self.chat_panel = EnhancedChatPanel(self.config)
+        self.chat_panel = EnhancedChatPanel(self.config, self.file_explorer)
         self.chat_panel.setMinimumWidth(300)
         self.main_splitter.addWidget(self.chat_panel)
 
@@ -122,68 +128,8 @@ class ProfessionalQwenCoder(QMainWindow):
         self.main_splitter.setStretchFactor(1, 1)  # Esnek
         self.main_splitter.setStretchFactor(2, 0)  # Sabit
 
-    def setup_file_menu_bar(self):
-        """VSCode-style file menu bar with icons in top left."""
-        self.file_menu_bar = QToolBar("File Menu")
-        self.file_menu_bar.setObjectName("FileMenuBar")  # Fix for saveState warning
-        self.file_menu_bar.setMovable(False)
-        self.file_menu_bar.setFloatable(False)
-        self.file_menu_bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.file_menu_bar.setStyleSheet(self.get_file_menu_stylesheet())
-        
-        # File menu items with icons
-        self.add_file_menu_action("📄 File", self.show_file_menu)
-        self.add_file_menu_action("✏️ Edit", self.show_edit_menu)
-        self.add_file_menu_action("👁️ View", self.show_view_menu)
-        self.add_file_menu_action("▶️ Run", self.show_run_menu)
-        self.add_file_menu_action("🛠️ Tools", self.show_tools_menu)
-        self.add_file_menu_action("❓ Help", self.show_help_menu)
-        
-        # File menu bar only contains menu items, no extra buttons
 
-    def add_file_menu_action(self, text, slot, icon_name=None):
-        """Add action to file menu bar."""
-        action = QAction(text, self)
-        if icon_name:
-            action.setIcon(QIcon.fromTheme(icon_name))
-        action.triggered.connect(slot)
-        self.file_menu_bar.addAction(action)
-        return action
 
-    def get_file_menu_stylesheet(self) -> str:
-        """File menu bar stylesheet."""
-        return """
-            QToolBar {
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 rgba(0, 0, 0, 0.9),
-                    stop:0.5 rgba(25, 25, 35, 0.9),
-                    stop:1 rgba(0, 0, 0, 0.9));
-                border: none;
-                border-bottom: 1px solid rgba(176, 224, 230, 0.3);
-                padding: 4px 8px;
-                spacing: 8px;
-            }
-            QToolButton {
-                background-color: transparent;
-                border: 1px solid transparent;
-                border-radius: 4px;
-                padding: 6px 12px;
-                margin: 2px;
-                color: #B0E0E6;
-                font-size: 13px;
-                font-weight: 500;
-            }
-            QToolButton:hover {
-                background-color: rgba(176, 240, 176, 0.1);
-                border: 1px solid rgba(176, 240, 176, 0.3);
-                color: #B0F0B0;
-            }
-            QToolButton:pressed {
-                background-color: rgba(0, 255, 255, 0.15);
-                border: 1px solid rgba(0, 255, 255, 0.5);
-                color: #00FFFF;
-            }
-        """
 
     def get_tab_stylesheet(self) -> str:
         """Sekme widget'ı için stil sayfası."""
@@ -284,99 +230,13 @@ class ProfessionalQwenCoder(QMainWindow):
         quick_open_action.setShortcut("Ctrl+P")
         quick_open_action.triggered.connect(self.open_quick_open)
         self.addAction(quick_open_action)
-
-    # ==============================================================================
-    # 📋 FILE MENU BAR METHODS
-    # ==============================================================================
-    def show_file_menu(self):
-        """Show file menu dropdown."""
-        # Create a simple context menu for file operations
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("New File", self.new_file)
-        menu.addAction("Open File", self.open_file_dialog)
-        menu.addAction("Open Folder", self.open_folder)
-        menu.addSeparator()
-        menu.addAction("Save", self.save_current_file)
-        menu.addAction("Save As...", self.save_as)
-        menu.addAction("Save All", self.save_all)
-        menu.addSeparator()
-        menu.addAction("Settings", self.show_settings)
-        menu.addSeparator()
-        menu.addAction("Exit", self.close)
         
-        # Show menu at cursor position
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        # Copy shortcuts for terminal and chat
+        copy_terminal_action = QAction("Copy Terminal Text", self)
+        copy_terminal_action.setShortcut("Ctrl+Shift+C")
+        copy_terminal_action.triggered.connect(self.copy_terminal_text)
+        self.addAction(copy_terminal_action)
 
-    def show_edit_menu(self):
-        """Show edit menu dropdown."""
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("Undo", self.undo)
-        menu.addAction("Redo", self.redo)
-        menu.addSeparator()
-        menu.addAction("Cut", self.cut)
-        menu.addAction("Copy", self.copy)
-        menu.addAction("Paste", self.paste)
-        menu.addSeparator()
-        menu.addAction("Find", self.show_find_dialog)
-        menu.addAction("Replace", self.show_replace_dialog)
-        
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def show_view_menu(self):
-        """Show view menu dropdown."""
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("Toggle Explorer", self.toggle_explorer)
-        menu.addAction("Toggle Terminal", self.toggle_terminal)
-        menu.addAction("Toggle AI Chat", self.toggle_chat)
-        menu.addSeparator()
-        menu.addAction("Zoom In", self.zoom_in)
-        menu.addAction("Zoom Out", self.zoom_out)
-        
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def show_run_menu(self):
-        """Show run menu dropdown."""
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("Run Current File", self.run_current_file)
-        menu.addAction("Debug", self.debug_current_file)
-        menu.addAction("Stop", self.stop_execution)
-        
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def show_tools_menu(self):
-        """Show tools menu dropdown."""
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("Format Document", self.format_document)
-        menu.addAction("Command Palette", self.open_command_palette)
-        menu.addAction("Quick Open", self.open_quick_open)
-        
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def show_help_menu(self):
-        """Show help menu dropdown."""
-        from PyQt6.QtWidgets import QMenu
-        menu = QMenu(self)
-        menu.addAction("About", self.show_about)
-        menu.addAction("Documentation", self.open_documentation)
-        
-        button = self.sender()
-        if button:
-            menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
 
     def add_menu_action(self, menu, text, shortcut, slot, icon_name=None):
         """Menüye bir aksiyon eklemek için yardımcı metot."""
@@ -874,3 +734,8 @@ class ProfessionalQwenCoder(QMainWindow):
         if hasattr(self, 'cursor_state_manager') and isinstance(widget, QPushButton):
             self.cursor_state_manager.register_hover_target(widget, CursorTheme.HOVER)
             self.cursor_state_manager.register_click_target(widget, CursorTheme.CLICK)
+    
+    def copy_terminal_text(self):
+        """Copy terminal text as plain text."""
+        if hasattr(self, 'terminal') and self.terminal:
+            self.terminal.copy_all_text()

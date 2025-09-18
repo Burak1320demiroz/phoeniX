@@ -27,9 +27,60 @@ class AIWorker(QThread):
         try:
             self.progress_update.emit(25)
 
-            full_prompt = self.prompt
-            if self.context:
-                full_prompt = f"Context:\n```\n{self.context}\n```\n\nRequest: {self.prompt}"
+            if getattr(self, "_use_code_model", False):
+                # Code model için özel prompt formatı
+                # Determine the correct file path from context
+                file_path = "deneme.py"  # Default
+                if self.context and "Selected file:" in self.context:
+                    # Extract file path from context
+                    import re
+                    match = re.search(r"Selected file: ([^\n]+)", self.context)
+                    if match:
+                        full_path = match.group(1)
+                        # Get just the filename
+                        import os
+                        file_path = os.path.basename(full_path)
+                
+                full_prompt = f"""Generate Python code for: {self.prompt}
+
+CRITICAL: Respond with ONLY a complete JSON block. Do not truncate or cut off the response.
+
+```json FILE_CHANGES
+{{
+  "changes": [
+    {{
+      "op": "write",
+      "path": "{file_path}",
+      "content_b64": "BASE64_ENCODED_PYTHON_CODE"
+    }}
+  ]
+}}
+```
+
+Instructions:
+1. Write complete Python code
+2. Convert to base64 (single line, no spaces)
+3. Put base64 in content_b64 field
+4. Complete the entire JSON block
+5. No text before or after JSON
+
+Example:
+```json FILE_CHANGES
+{{
+  "changes": [
+    {{
+      "op": "write",
+      "path": "{file_path}",
+      "content_b64": "cHJpbnQoIkhlbGxvIFdvcmxkIik="
+    }}
+  ]
+}}
+```"""
+            else:
+                # Chat model için normal prompt
+                full_prompt = self.prompt
+                if self.context:
+                    full_prompt = f"Context:\n```\n{self.context}\n```\n\nRequest: {self.prompt}"
 
             selected_model = (
                 self.config.code_model if getattr(self, "_use_code_model", False) else (self.config.chat_model or self.config.model)
@@ -39,15 +90,16 @@ class AIWorker(QThread):
                 "prompt": full_prompt,
                 "stream": False,
                 "options": {
-                    "temperature": 0.7,
-                    "top_p": 0.9,
+                    "temperature": 0.1,
+                    "top_p": 0.7,
+                    "num_predict": 200,
                 },
             }
 
             self.progress_update.emit(50)
 
             response = requests.post(
-                self.config.ollama_api_url, json=data, timeout=60
+                self.config.ollama_api_url, json=data, timeout=300
             )
             response.raise_for_status()
 
